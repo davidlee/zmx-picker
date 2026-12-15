@@ -4,8 +4,9 @@
 # them; without that the picker stalls and looks like zero matches.
 #
 # Usage: harness.exp <zp-path> [--print] <root-or-empty> [keys ...]
-# Each keys argument is sent after a settle period. Exits with zp's
-# exit status. With --print, captures stdout in $ZP_TEST_DIR/selection.
+# Each keys argument is sent after a settle period; one starting with
+# "exec:" runs the rest as a shell command instead, to change what the
+# open picker sees. Exits with zp's exit status. With --print, captures stdout in $ZP_TEST_DIR/selection.
 
 log_user 0
 
@@ -38,7 +39,11 @@ catch { exec stty rows 40 columns 120 < $spawn_out(slave,name) 2> /dev/null }
 
 foreach keys [lrange $argv 1 end] {
 	idle 2
-	send -- $keys
+	if {[string match "exec:*" $keys]} {
+		exec sh -c [string range $keys 5 end]
+	} else {
+		send -- $keys
+	}
 }
 
 set timeout 10

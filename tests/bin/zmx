@@ -3,7 +3,8 @@
 # Fake zmx for the test suite. Serves canned sessions in the real
 # marker-prefixed list format, logs attach/kill calls, and drops
 # killed sessions from later listings so reload paths are exercised.
-# State lives in $ZP_TEST_DIR: calls.log, and a no-sessions flag file.
+# State lives in $ZP_TEST_DIR: calls.log, a no-sessions flag file, and
+# a new-session flag file that adds a session ahead of the others.
 
 set -eu
 
@@ -16,6 +17,9 @@ killed() {
 sessions() {
 	if [ -e "$ZP_TEST_DIR/no-sessions" ]; then
 		return 0
+	fi
+	if [ -e "$ZP_TEST_DIR/new-session" ]; then
+		printf '  name=a.fresh\tpid=10\tclients=0\tcreated=6\tcwd=/tmp\n'
 	fi
 	printf '\342\206\222 name=alpha.1\tpid=11\tclients=1\tcreated=1\tcwd=/tmp\n'
 	printf '  name=alpha.2\tpid=12\tclients=0\tcreated=2\tcwd=/tmp\n'

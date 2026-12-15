@@ -10,7 +10,7 @@ trap 'rm -rf "$ZP_TEST_DIR"' EXIT
 
 PATH=$here/bin:$PATH
 export PATH
-unset ZP_ROOT ZP_LABEL_MARKS
+unset ZP_ROOT ZP_LABEL_MARKS ZP_REFRESH
 
 root=$ZP_TEST_DIR/root
 mkdir -p "$root/plain/.jj" "$root/my.repo/.git"
@@ -55,6 +55,7 @@ enter=$'\r'
 tab=$'\t'
 ctrl_n=$'\x0e'
 ctrl_x=$'\x18'
+down=$'\x1b[B'
 
 reset_log
 rc=0
@@ -456,6 +457,70 @@ assert_log '--kill signals the current stale session after the others' \
 	$'KILL:\\[beta] PWD:*\nSTALE:TERM'
 kill "$stale_pid" 2>/dev/null || true
 rm -f "$ZP_TEST_DIR/stale.pid"
+
+# With ZP_REFRESH, an open picker follows the session list. Each run
+# starts without a.fresh, which then appears ahead of the other rows.
+# The picker's temporary files go where the last check can see them.
+mkdir "$ZP_TEST_DIR/tmp"
+add_session="exec:touch '$ZP_TEST_DIR/new-session'"
+run_refreshing() {
+	reset_log
+	rm -f "$ZP_TEST_DIR/new-session"
+	TMPDIR=$ZP_TEST_DIR/tmp ZP_REFRESH=0.2 run '' "$@" >/dev/null || true
+	rm -f "$ZP_TEST_DIR/new-session"
+}
+
+run_refreshing "$add_session" 'fresh' "$enter"
+assert_log 'ZP_REFRESH lists a session created while the picker is open' \
+	'ATTACH:\[a.fresh] PWD:*'
+
+run_refreshing "$down" "$add_session" "$enter"
+assert_log 'the cursor stays on its session when a refresh adds a row above' \
+	'ATTACH:\[alpha.2] PWD:*'
+
+run_refreshing "$tab" "$add_session" "$ctrl_x" "$esc"
+assert_log 'marks survive a refresh' 'KILL:\[alpha.1] PWD:*'
+
+# alpha.1 and alpha.2 match equally well, so list order puts alpha.1
+# first. A cursor still tracking alpha.2 would attach that instead.
+run_refreshing "$down" "$add_session" 'alpha' "$enter"
+assert_log 'typing after a refresh moves to the best match' \
+	'ATTACH:\[alpha.1] PWD:*'
+
+if [[ -z $(ls -A "$ZP_TEST_DIR/tmp") ]]; then
+	ok 'ZP_REFRESH leaves no temporary files behind'
+else
+	not_ok 'ZP_REFRESH leaves no temporary files behind' \
+		"$(ls -A "$ZP_TEST_DIR/tmp")"
+fi
+
+reset_log
+run '' "$add_session" 'fresh' "$enter" >/dev/null || true
+rm -f "$ZP_TEST_DIR/new-session"
+assert_log 'without ZP_REFRESH the list stays as it was opened' \
+	'ATTACH:\[fresh] PWD:*'
+
+# One poll: a reload when the list differs from the last one seen,
+# and nothing when it does not, so an idle picker is left alone.
+poll_dir=$ZP_TEST_DIR/poll
+mkdir "$poll_dir"
+first=$("$zp" --poll "$poll_dir" "$root")
+second=$("$zp" --poll "$poll_dir" "$root")
+if [[ $first == *reload-sync* && -z $second &&
+	$(cat "$poll_dir/rows") == "$("$zp" --candidates "$root")" ]]; then
+	ok 'a poll reloads only when the session list has changed'
+else
+	not_ok 'a poll reloads only when the session list has changed' \
+		"first=$first second=$second"
+fi
+
+rc=0
+out=$(ZP_REFRESH=often "$zp" 2>&1 </dev/null) || rc=$?
+if [[ $rc -eq 1 && $out == *'ZP_REFRESH'*'often'* ]]; then
+	ok 'a ZP_REFRESH that is not a number is refused'
+else
+	not_ok 'a ZP_REFRESH that is not a number is refused' "rc=$rc out=$out"
+fi
 
 out=$("$zp" --version)
 if [[ $out == zp\ [0-9]*.[0-9]*.[0-9]* && $out == "$("$zp" -V)" ]]; then

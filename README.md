@@ -52,6 +52,8 @@ environment:
   ZP_LABEL_MARKS  Space-separated key=value=icon entries; sessions with
                   that label show the icon ahead of their name,
                   e.g. 'state=working=◐ state=failed=❌'
+  ZP_REFRESH      Seconds between checks for session changes while the
+                  picker is open; unset or 0 for none (needs fzf >= 0.73)
 ```
 
 ### Shell setup
@@ -110,6 +112,19 @@ After `zmx set api.1 state=working`, that session's row looks like this:
 A session with several matching labels shows each icon, in the order the entries
 are listed. A later entry for the same label replaces an earlier one, so you can
 override a map set elsewhere: `ZP_LABEL_MARKS="$ZP_LABEL_MARKS state=failed=⊘"`.
+
+### Live updates
+
+The list normally stays as it was when `zp` opened. To have it follow sessions
+as they start, end, or change labels, set `ZP_REFRESH` to the number of seconds
+between checks:
+
+```sh
+export ZP_REFRESH=2
+```
+
+The rows reload only when something has changed. The cursor, marks, and query
+are kept. This needs fzf 0.73 or later.
 
 ### Unreachable sessions
 

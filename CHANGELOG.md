@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `ZP_REFRESH` sets how often, in seconds, an open picker checks for sessions
+  that started, ended, or changed labels, and updates the list. It is off by
+  default and needs fzf 0.73 or later
+
 ## [0.6.0] - 2026-11-09
 
 ### Added

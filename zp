@@ -323,6 +323,28 @@ candidates() {
 	fi
 }
 
+# For the ZP_REFRESH timer: when zmx's session list differs from the
+# one last seen, print the fzf actions that show the new one. $1 is a
+# directory holding that list and the rows fzf reloads. Comparing the
+# list, not the rows, spares a repo scan when nothing has changed, and
+# building the rows here, in the background, keeps the reload short:
+# fzf ignores keys while it looks for the tracked row.
+poll() {
+	local dir=$1 seen=''
+	local list
+	list=$(zmx list 2>/dev/null) || return 0
+	if [[ -e $dir/list ]]; then
+		seen=$(<"$dir/list")
+		[[ $list != "$seen" ]] || return 0
+	fi
+	# fzf may overlap slow polls, so replace the files whole.
+	candidates >"$dir/rows.$$"
+	mv "$dir/rows.$$" "$dir/rows"
+	printf '%s\n' "$list" >"$dir/list.$$"
+	mv "$dir/list.$$" "$dir/list"
+	printf 'track-current+reload-sync(cat %q)\n' "$dir/rows"
+}
+
 # Print the pid of the daemon behind a session zmx cannot reach: the
 # process named zmx, owned by this user, that holds the session's
 # socket. lsof -F gives one field per line (p<pid>, n<name>). macOS
@@ -500,7 +522,8 @@ attach() {
 select_session() {
 	local output rc query key selected
 	local type value
-	local kill_cmd reload_cmd root tabstop
+	local kill_cmd reload_cmd poll_cmd root tabstop
+	local refresh_opts=()
 
 	# Runs under `sh -c` via --with-shell, regardless of the user's
 	# login shell. {1} is the candidate type, {2} its value.
@@ -536,6 +559,27 @@ select_session() {
 		done
 	fi
 
+	# Tracking holds the cursor on its session through a reload, but
+	# left on it would also hold it there as the query changes, and
+	# Enter would attach that session rather than the best match. So
+	# drop it once the rows load, and go to the best match on typing.
+	if [[ -n $refresh ]]; then
+		# Not local: the trap runs after this function returns.
+		poll_dir=$(mktemp -d)
+		trap 'rm -rf "$poll_dir"' EXIT
+		zmx list >"$poll_dir/list" 2>/dev/null || true
+		poll_cmd=$(printf '%q --poll %q' "$self" "$poll_dir")
+		for root in ${search_roots[@]+"${search_roots[@]}"}; do
+			poll_cmd+=$(printf ' %q' "$root")
+		done
+		refresh_opts=(
+			--id-nth=2
+			--bind="every($refresh):bg-transform($poll_cmd)"
+			--bind='load:untrack-current'
+			--bind='change:first'
+		)
+	fi
+
 	mark_tabstop
 	set +e
 	output=$(
@@ -558,10 +602,16 @@ select_session() {
 				--bind="ctrl-x:execute-silent(printf '%s\n' {+} | $kill_cmd)+reload($reload_cmd)" \
 				--bind="focus:transform:test {1} = session && echo 'change-preview-window(follow)' || echo 'change-preview-window(nofollow)'" \
 				--preview="$preview_cmd" \
+				${refresh_opts[@]+"${refresh_opts[@]}"} \
 				--preview-window='right,60%,<55(down,50%)' # <N is the preview's own width: 55 ≈ a 92-column terminal
 	)
 	rc=$?
 	set -e
+
+	# Attaching can last for days, so do not leave this to the trap.
+	if [[ -n $refresh ]]; then
+		rm -rf "$poll_dir"
+	fi
 
 	if [[ $rc -eq 130 ]]; then
 		# Aborted with Esc or Ctrl-C: a deliberate cancel, not an
@@ -633,6 +683,12 @@ case ${1:-} in
 	mode='candidates'
 	shift
 	;;
+--poll)
+	# Internal: fzf actions for the ZP_REFRESH timer.
+	mode='poll'
+	poll_dir=$2
+	shift 2
+	;;
 --stale-info)
 	# Internal: preview text for a session zmx cannot reach.
 	stale_info "$2"
@@ -663,6 +719,8 @@ case ${1:-} in
 	printf '  ZP_LABEL_MARKS  Space-separated key=value=icon entries; sessions with\n'
 	printf '                  that label show the icon ahead of their name,\n'
 	printf "                  e.g. 'state=working=◐ state=failed=❌'\n"
+	printf '  ZP_REFRESH      Seconds between checks for session changes while the\n'
+	printf '                  picker is open; unset or 0 for none (needs fzf >= 0.73)\n'
 	exit 0
 	;;
 -V | --version)
@@ -700,9 +758,23 @@ if [[ $mode == candidates ]]; then
 	exit 0
 fi
 
+if [[ $mode == poll ]]; then
+	poll "$poll_dir"
+	exit 0
+fi
+
 if [[ $mode == kill ]]; then
 	kill_sessions
 	exit 0
+fi
+
+refresh=${ZP_REFRESH:-}
+if [[ -n $refresh && ! $refresh =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+	printf 'ZP_REFRESH must be a number of seconds, not: %s\n' "$refresh" >&2
+	exit 1
+fi
+if [[ $refresh =~ ^[0.]+$ ]]; then
+	refresh=''
 fi
 
 # Note: no early-exit grep here; with pipefail it would turn the
