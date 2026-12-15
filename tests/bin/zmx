@@ -52,13 +52,15 @@ alive() {
 case $1 in
 attach | kill)
 	# Like real zmx, apply $ZMX_SESSION_PREFIX to every name argument.
+	# An attach from inside a session switches that session's client
+	# instead of opening a new one, so log the session it ran in.
 	cmd=$1
 	shift
 	args=''
 	for name in "$@"; do
 		args="$args ${ZMX_SESSION_PREFIX:-}$name"
 	done
-	echo "$(echo "$cmd" | tr '[:lower:]' '[:upper:]'):[${args# }] PWD:$(pwd)" >>"$log"
+	echo "$(echo "$cmd" | tr '[:lower:]' '[:upper:]'):[${args# }] PWD:$(pwd)${ZMX_SESSION:+ IN:$ZMX_SESSION}" >>"$log"
 	exit 0
 	;;
 list)

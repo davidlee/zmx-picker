@@ -1,0 +1,11 @@
+#!/bin/sh
+
+# Fake terminal for the test suite: `term -e command...` logs that it
+# opened a window, then runs the command, as a real one would.
+
+set -eu
+
+[ "$1" = -e ]
+shift
+echo "WINDOW" >>"${ZP_TEST_DIR:?}/calls.log"
+exec "$@"

@@ -54,6 +54,8 @@ environment:
                   e.g. 'state=working=◐ state=failed=❌'
   ZP_REFRESH      Seconds between checks for session changes while the
                   picker is open; unset or 0 for none (needs fzf >= 0.73)
+  ZP_WINDOW_CMD   Command that runs its arguments in a new terminal window,
+                  e.g. 'xterm -e'; enables Ctrl-O in the picker
 ```
 
 ### Shell setup
@@ -77,9 +79,10 @@ end
 | Key      | Action                                                                       |
 | -------- | ---------------------------------------------------------------------------- |
 | `Enter`  | Attach the selection, or create a session named after an unmatched query     |
-| `Tab`    | Mark or unmark a session for `Ctrl-X`                                        |
+| `Tab`    | Mark or unmark a session for `Ctrl-X` or `Ctrl-O`                            |
 | `Ctrl-N` | Create a session named after the query, even when a candidate is highlighted |
 | `Ctrl-X` | Kill the marked sessions, or the highlighted one when none are marked        |
+| `Ctrl-O` | Open the marked or highlighted sessions in [new windows](#new-windows)       |
 | `Esc`    | Cancel                                                                       |
 
 Sessions created from a repository are named `<repo>.<n>` with the next free
@@ -125,6 +128,19 @@ export ZP_REFRESH=2
 
 The rows reload only when something has changed. The cursor, marks, and query
 are kept. This needs fzf 0.73 or later.
+
+### New windows
+
+To open sessions in new terminal windows with `Ctrl-O`, set `ZP_WINDOW_CMD` to a
+command that runs its arguments in one. The picker stays open, so you can open
+several:
+
+```sh
+export ZP_WINDOW_CMD='ghostty +new-window -e' # Ghostty on Linux
+export ZP_WINDOW_CMD='xterm -e'
+```
+
+The value is split on spaces. If the command isn't installed, `Ctrl-O` is off.
 
 ### Unreachable sessions
 

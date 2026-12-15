@@ -10,7 +10,7 @@ trap 'rm -rf "$ZP_TEST_DIR"' EXIT
 
 PATH=$here/bin:$PATH
 export PATH
-unset ZP_ROOT ZP_LABEL_MARKS ZP_REFRESH
+unset ZP_ROOT ZP_LABEL_MARKS ZP_REFRESH ZP_WINDOW_CMD ZMX_SESSION
 
 root=$ZP_TEST_DIR/root
 mkdir -p "$root/plain/.jj" "$root/my.repo/.git"
@@ -54,6 +54,7 @@ esc=$'\x1b'
 enter=$'\r'
 tab=$'\t'
 ctrl_n=$'\x0e'
+ctrl_o=$'\x0f'
 ctrl_x=$'\x18'
 down=$'\x1b[B'
 
@@ -521,6 +522,44 @@ if [[ $rc -eq 1 && $out == *'ZP_REFRESH'*'often'* ]]; then
 else
 	not_ok 'a ZP_REFRESH that is not a number is refused' "rc=$rc out=$out"
 fi
+
+# With ZP_WINDOW_CMD, Ctrl-O attaches in a new terminal window, and
+# the picker stays open: each run ends with Esc.
+export ZP_WINDOW_CMD='term -e'
+
+reset_log
+run '' 'beta' "$ctrl_o" "$esc" >/dev/null || true
+assert_log 'ctrl-o opens the highlighted session in a new window' \
+	$'WINDOW\nATTACH:\\[beta] PWD:*'
+
+reset_log
+run '' "$tab$tab" "$ctrl_o" "$esc" >/dev/null || true
+if [[ $(log | grep -c '^WINDOW$') -eq 2 && $(log) == *'ATTACH:[alpha.1]'* &&
+	$(log) == *'ATTACH:[alpha.2]'* ]]; then
+	ok 'ctrl-o opens a window for each marked session'
+else
+	not_ok 'ctrl-o opens a window for each marked session' "$(log)"
+fi
+
+reset_log
+ZMX_SESSION=beta ZMX_SESSION_PREFIX=d. run '' 'gamma' "$ctrl_o" "$esc" \
+	>/dev/null || true
+if [[ $(log) == *'ATTACH:[d.gamma]'* && $(log) != *'IN:'* ]]; then
+	ok 'a new window attaches the listed name, outside the current session'
+else
+	not_ok 'a new window attaches the listed name, outside the current session' \
+		"$(log)"
+fi
+
+reset_log
+run "$root" 'plain' "$ctrl_o" "$esc" >/dev/null || true
+run '' 'old.3' "$ctrl_o" "$esc" >/dev/null || true
+assert_log 'ctrl-o ignores repositories and unreachable sessions' ''
+
+unset ZP_WINDOW_CMD
+reset_log
+run '' 'beta' "$ctrl_o" "$esc" >/dev/null || true
+assert_log 'ctrl-o does nothing without ZP_WINDOW_CMD' ''
 
 out=$("$zp" --version)
 if [[ $out == zp\ [0-9]*.[0-9]*.[0-9]* && $out == "$("$zp" -V)" ]]; then

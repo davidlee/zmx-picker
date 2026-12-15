@@ -477,6 +477,23 @@ kill_sessions() {
 	done
 }
 
+# Attach each session among the candidate lines on stdin in a window
+# of its own, by running $window_cmd with the attach command appended.
+open_windows() {
+	local type name zmx
+	# A terminal that opens its window from a running instance looks
+	# commands up on that instance's PATH, not this one.
+	zmx=$(command -v zmx)
+	while IFS=$'\t' read -r type name _; do
+		[[ $type == session ]] || continue
+		# With $ZMX_SESSION set, zmx would switch that session's
+		# client rather than use the new window. Run in the
+		# background, as some terminals last as long as the window.
+		"${window_cmd[@]}" env -u ZMX_SESSION ZMX_SESSION_PREFIX= \
+			"$zmx" attach "$name" </dev/null >/dev/null 2>&1 &
+	done
+}
+
 next_session() {
 	local path=$1
 	local base
@@ -523,7 +540,8 @@ select_session() {
 	local output rc query key selected
 	local type value
 	local kill_cmd reload_cmd poll_cmd root tabstop
-	local refresh_opts=()
+	local header
+	local fzf_opts=()
 
 	# Runs under `sh -c` via --with-shell, regardless of the user's
 	# login shell. {1} is the candidate type, {2} its value.
@@ -572,11 +590,19 @@ select_session() {
 		for root in ${search_roots[@]+"${search_roots[@]}"}; do
 			poll_cmd+=$(printf ' %q' "$root")
 		done
-		refresh_opts=(
+		fzf_opts+=(
 			--id-nth=2
 			--bind="every($refresh):bg-transform($poll_cmd)"
 			--bind='load:untrack-current'
 			--bind='change:first'
+		)
+	fi
+
+	header=$'Enter: select/create | Tab: mark\n^N: new from query   | ^X: kill'
+	if [[ ${#window_cmd[@]} -gt 0 ]]; then
+		header+=$'\n^O: open in a new window'
+		fzf_opts+=(
+			--bind="ctrl-o:execute-silent(printf '%s\n' {+} | $(printf '%q --open' "$self"))"
 		)
 	fi
 
@@ -597,12 +623,12 @@ select_session() {
 				--tiebreak=index \
 				--ellipsis='…' \
 				--prompt='zmx> ' \
-				--header=$'Enter: select/create | Tab: mark\n^N: new from query   | ^X: kill' \
+				--header="$header" \
 				--bind='enter:clear-selection+accept' \
 				--bind="ctrl-x:execute-silent(printf '%s\n' {+} | $kill_cmd)+reload($reload_cmd)" \
 				--bind="focus:transform:test {1} = session && echo 'change-preview-window(follow)' || echo 'change-preview-window(nofollow)'" \
 				--preview="$preview_cmd" \
-				${refresh_opts[@]+"${refresh_opts[@]}"} \
+				${fzf_opts[@]+"${fzf_opts[@]}"} \
 				--preview-window='right,60%,<55(down,50%)' # <N is the preview's own width: 55 ≈ a 92-column terminal
 	)
 	rc=$?
@@ -699,6 +725,12 @@ case ${1:-} in
 	mode='kill'
 	shift
 	;;
+--open)
+	# Internal: attach sessions in new windows for the fzf ctrl-o
+	# binding.
+	mode='open'
+	shift
+	;;
 --print)
 	# Print the selection as NUL-terminated start_dir and session_name
 	# instead of attaching. session_name is complete, callers should set
@@ -721,6 +753,8 @@ case ${1:-} in
 	printf "                  e.g. 'state=working=◐ state=failed=❌'\n"
 	printf '  ZP_REFRESH      Seconds between checks for session changes while the\n'
 	printf '                  picker is open; unset or 0 for none (needs fzf >= 0.73)\n'
+	printf '  ZP_WINDOW_CMD   Command that runs its arguments in a new terminal window,\n'
+	printf "                  e.g. 'xterm -e'; enables Ctrl-O in the picker\n"
 	exit 0
 	;;
 -V | --version)
@@ -765,6 +799,19 @@ fi
 
 if [[ $mode == kill ]]; then
 	kill_sessions
+	exit 0
+fi
+
+# Split on spaces, like $EDITOR in most programs.
+read -r -a window_cmd <<<"${ZP_WINDOW_CMD:-}"
+# A setting shared between machines may name a terminal this one lacks.
+if [[ ${#window_cmd[@]} -gt 0 ]] &&
+	! command -v "${window_cmd[0]}" >/dev/null; then
+	window_cmd=()
+fi
+
+if [[ $mode == open ]]; then
+	open_windows
 	exit 0
 fi
 

@@ -13,6 +13,8 @@ and this project adheres to
 - `ZP_REFRESH` sets how often, in seconds, an open picker checks for sessions
   that started, ended, or changed labels, and updates the list. It is off by
   default and needs fzf 0.73 or later
+- `ZP_WINDOW_CMD` names a command, such as `xterm -e`, with which Ctrl-O opens
+  the marked or highlighted sessions in new terminal windows
 
 ## [0.6.0] - 2026-11-09
 
